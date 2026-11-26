@@ -44,7 +44,12 @@ namespace Temp
         private Button maximizeButton = null!;
         private Button closeButton = null!;
         private Chart historyChart = null!;
+        private readonly List<Chart> historyCharts = new();
         private ChartHistoryController chartHistoryController = null!;
+        private TabControl contentTabs = null!;
+        private TabPage homeTabPage = null!;
+        private TabPage chartsTabPage = null!;
+        private FlowLayoutPanel chartsPanel = null!;
         private static readonly TimeSpan AlertCooldown = TimeSpan.FromMinutes(5);
         private DateTime? lastTemperatureAlertUtc;
         private WidgetController widgetController = null!;
@@ -66,6 +71,7 @@ namespace Temp
         {
             InitializeComponent();
             FormBorderStyle = FormBorderStyle.None;
+            CreateContentTabs();
             CreateCustomTitleBar();
             appSettings = AppSettings.Load(out string? settingsError);
             hardwareMonitor = new HardwareMonitor();
@@ -114,12 +120,12 @@ namespace Temp
             CreateCircularGauges();
             CreateHistoryChart();
             LayoutResponsiveControls();
-            chartHistoryController = new ChartHistoryController(historyChart);
+            chartHistoryController = new ChartHistoryController(historyCharts);
             widgetController = new WidgetController(
                 this,
                 controlsPanel,
                 coreFlowPanel,
-                historyChart,
+                chartsPanel,
                 trayIcon,
                 showHideMenuItem,
                 widgetModeMenuItem,
@@ -147,7 +153,7 @@ namespace Temp
 
         private void Form1_Load(object? sender, EventArgs e)
         {
-            ConfigureHistoryChart();
+            ConfigureHistoryCharts();
             ApplySelectedTheme();
         }
 
@@ -202,6 +208,8 @@ namespace Temp
                 return;
             }
 
+            statusLabel.Text = $"Son güncelleme: {DateTime.Now:T}";
+
             if (metrics.CpuTemperature is float rawTemperature)
             {
                 float smoothedTemperature =
@@ -238,21 +246,13 @@ namespace Temp
                     {
                         safetyMonitor.Observe(value, ShowSafetyAlert);
                     }
-                    catch (InvalidOperationException ex)
+                    catch (Exception ex)
                     {
-                        AppLogger.Error("Güvenlik eylemi çalıştırılamadı.", ex);
+                        AppLogger.Error("Güvenlik eylemi gerçekleştirilemedi.", ex);
                         statusLabel.Text =
-                            $"Güvenlik eylemi çalıştırılamadı: {ex.Message}";
-                    }
-                    catch (System.ComponentModel.Win32Exception ex)
-                    {
-                        AppLogger.Error("Güvenlik eylemi başlatılamadı.", ex);
-                        statusLabel.Text =
-                            $"Güvenlik eylemi başlatılamadı: {ex.Message}";
+                            $"Güvenlik eylemi gerçekleştirilemedi: {ex.Message}";
                     }
                 }
-
-                statusLabel.Text = $"Son güncelleme: {DateTime.Now:T}";
             }
             else
             {
@@ -774,14 +774,50 @@ namespace Temp
 
         private void SetMetricCardsVisible(bool visible)
         {
-            foreach (Control control in Controls)
+            if (metricCardsPanel is not null)
             {
-                if (control is FlowLayoutPanel panel &&
-                    !ReferenceEquals(panel, coreFlowPanel))
-                {
-                    panel.Visible = visible;
-                }
+                metricCardsPanel.Visible = visible;
             }
+        }
+
+        private void CreateContentTabs()
+        {
+            homeTabPage = new TabPage("Ana Sayfa")
+            {
+                AutoScroll = true,
+                Padding = new Padding(0)
+            };
+            chartsTabPage = new TabPage("Grafikler")
+            {
+                Padding = new Padding(12)
+            };
+            contentTabs = new TabControl
+            {
+                Dock = DockStyle.Fill,
+                Name = "contentTabs"
+            };
+            contentTabs.TabPages.Add(homeTabPage);
+            contentTabs.TabPages.Add(chartsTabPage);
+
+            homeTabPage.Controls.AddRange(new Control[]
+            {
+                temperatureCaptionLabel,
+                temperatureLabel,
+                temperatureProgressBar,
+                progressCaptionLabel
+            });
+
+            chartsPanel = new FlowLayoutPanel
+            {
+                AutoScroll = true,
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                Padding = new Padding(4),
+                WrapContents = false
+            };
+            chartsTabPage.Controls.Add(chartsPanel);
+            Controls.Add(contentTabs);
+            contentTabs.BringToFront();
         }
 
         private void exitMenuItem_Click(object? sender, EventArgs e)
@@ -823,7 +859,7 @@ namespace Temp
             metricCardsPanel.Controls.Add(gpuCard.card);
             metricCardsPanel.Controls.Add(memoryCard.card);
             metricCardsPanel.Controls.Add(diskCard.card);
-            Controls.Add(metricCardsPanel);
+            homeTabPage.Controls.Add(metricCardsPanel);
             metricCardsPanel.BringToFront();
 
             gpuTemperatureProgressBar = new ProgressBar
@@ -834,7 +870,7 @@ namespace Temp
                 Style = ProgressBarStyle.Continuous,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left
             };
-            Controls.Add(gpuTemperatureProgressBar);
+            homeTabPage.Controls.Add(gpuTemperatureProgressBar);
             gpuTemperatureProgressBar.BringToFront();
             CreateCoreCards();
         }
@@ -842,8 +878,9 @@ namespace Temp
         private void LayoutResponsiveControls()
         {
             if (metricCardsPanel is null ||
+                homeTabPage is null ||
+                chartsTabPage is null ||
                 coreFlowPanel is null ||
-                historyChart is null ||
                 controlsPanel is null)
             {
                 return;
@@ -853,10 +890,10 @@ namespace Temp
             const int preferredContentWidth = 740;
             int contentWidth = Math.Min(
                 preferredContentWidth,
-                Math.Max(0, ClientSize.Width - contentMargin * 2));
+                Math.Max(0, homeTabPage.ClientSize.Width - contentMargin * 2));
             int contentLeft = Math.Max(
                 contentMargin,
-                (ClientSize.Width - contentWidth) / 2);
+                (homeTabPage.ClientSize.Width - contentWidth) / 2);
 
             metricCardsPanel.Location = new Point(contentLeft, 330);
             metricCardsPanel.Size = new Size(contentWidth, 105);
@@ -868,15 +905,24 @@ namespace Temp
             coreFlowPanel.Location = new Point(contentLeft, 450);
             coreFlowPanel.Size = new Size(contentWidth, 145);
 
-            historyChart.Location = new Point(contentLeft, 610);
-            historyChart.Size = new Size(contentWidth, 200);
+            int chartWidth = Math.Min(
+                preferredContentWidth,
+                Math.Max(0, chartsTabPage.ClientSize.Width - 32));
+            int chartLeftMargin = Math.Max(
+                4,
+                (chartsTabPage.ClientSize.Width - chartWidth) / 2);
+            foreach (Chart chart in historyCharts)
+            {
+                chart.Size = new Size(chartWidth, 220);
+                chart.Margin = new Padding(chartLeftMargin, 4, 4, 4);
+            }
 
             const int gaugeSize = 150;
             const int gaugeGap = 25;
             int gaugeGroupWidth = gaugeSize * 4 + gaugeGap * 3;
             int gaugeLeft = Math.Max(
                 0,
-                (ClientSize.Width - gaugeGroupWidth) / 2);
+                (homeTabPage.ClientSize.Width - gaugeGroupWidth) / 2);
             CircularProgressGauge[] gauges =
             {
                 cpuTemperatureGauge,
@@ -953,7 +999,7 @@ namespace Temp
                 Unit = unit,
                 Anchor = AnchorStyles.Top
             };
-            Controls.Add(gauge);
+            homeTabPage.Controls.Add(gauge);
             gauge.BringToFront();
             return gauge;
         }
@@ -973,21 +1019,96 @@ namespace Temp
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
             };
 
-            Controls.Add(coreFlowPanel);
+            homeTabPage.Controls.Add(coreFlowPanel);
             coreFlowPanel.BringToFront();
         }
 
         private void CreateHistoryChart()
         {
-            historyChart = new Chart
+            (string name, Color color)[] definitions =
+            {
+                ("CPU sıcaklığı", Color.FromArgb(57, 255, 20)),
+                ("CPU kullanımı", Color.FromArgb(0, 191, 255)),
+                ("GPU sıcaklığı", Color.FromArgb(255, 170, 0)),
+                ("GPU kullanımı", Color.FromArgb(180, 90, 255))
+            };
+
+            foreach ((string name, Color color) in definitions)
+            {
+                Chart chart = CreateHistoryChart(name, color);
+                historyCharts.Add(chart);
+                chartsPanel.Controls.Add(chart);
+                historyChart ??= chart;
+            }
+
+            historyChartMenu = historyChart.ContextMenuStrip!;
+        }
+
+        private Chart CreateHistoryChart(string seriesName, Color color)
+        {
+            var chart = new Chart
             {
                 BackColor = Color.White,
                 AntiAliasing = AntiAliasingStyles.All,
                 TextAntiAliasingQuality = TextAntiAliasingQuality.High,
-                Location = new Point(30, 610),
-                Size = new Size(740, 200),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+                Size = new Size(740, 220),
+                Margin = new Padding(4),
+                Tag = seriesName
             };
+            chart.ContextMenuStrip = CreateChartContextMenu(chart);
+            ConfigureHistoryChart(chart, seriesName, color);
+            return chart;
+        }
+
+        private ContextMenuStrip CreateChartContextMenu(Chart chart)
+        {
+            var menu = new ContextMenuStrip();
+            menu.Items.Add(
+                "Son 1 dakika",
+                null,
+                (_, _) => chartHistoryController.SetWindow(60));
+            menu.Items.Add(
+                "Son 5 dakika",
+                null,
+                (_, _) => chartHistoryController.SetWindow(300));
+            menu.Items.Add(
+                "Son 15 dakika",
+                null,
+                (_, _) => chartHistoryController.SetWindow(900));
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(
+                "Grafiği PNG olarak dışa aktar",
+                null,
+                (_, _) => chartHistoryController.ExportPng(
+                    this,
+                    chart,
+                    _ => statusLabel.Text = "Grafik PNG olarak dışa aktarıldı."));
+            return menu;
+        }
+
+        private void ConfigureHistoryCharts()
+        {
+            foreach (Chart chart in historyCharts)
+            {
+                if (chart.Tag is string seriesName)
+                {
+                    ConfigureHistoryChart(
+                        chart,
+                        seriesName,
+                        GetChartColor(seriesName));
+                }
+            }
+        }
+
+        private static void ConfigureHistoryChart(
+            Chart chart,
+            string seriesName,
+            Color color)
+        {
+            chart.ChartAreas.Clear();
+            chart.Series.Clear();
+            chart.Legends.Clear();
+            chart.Titles.Clear();
 
             var area = new ChartArea("History")
             {
@@ -995,132 +1116,22 @@ namespace Temp
                 BackSecondaryColor = Color.FromArgb(30, 30, 46),
                 BackGradientStyle = GradientStyle.TopBottom
             };
-
-            area.AxisX.LabelStyle.Format = "mm:ss";
+            area.AxisX.LabelStyle.Format = "HH:mm:ss";
+            area.AxisX.LabelStyle.IsEndLabelVisible = true;
             area.AxisX.MajorGrid.LineColor = Color.FromArgb(226, 232, 240);
             area.AxisY.MajorGrid.LineColor = Color.FromArgb(226, 232, 240);
             area.AxisY.Minimum = 0;
             area.AxisY.Maximum = 100;
-            area.AxisY.Title = "°C / %";
-            area.AxisX.Title = "Son 5 dakika";
-            historyChart.ChartAreas.Add(area);
+            area.AxisY.Interval = 10;
+            area.AxisY.Title = "Değer";
+            area.AxisX.Title = "Zaman";
+            DateTime now = DateTime.Now;
+            area.AxisX.Minimum = now.AddSeconds(-60).ToOADate();
+            area.AxisX.Maximum = now.ToOADate();
+            chart.ChartAreas.Add(area);
 
-            AddHistorySeries("CPU sıcaklığı", Color.FromArgb(57, 255, 20));
-            AddHistorySeries("CPU kullanımı", Color.FromArgb(0, 191, 255));
-            AddHistorySeries("GPU sıcaklığı", Color.FromArgb(255, 170, 0));
-            AddHistorySeries("GPU kullanımı", Color.FromArgb(180, 90, 255));
-            historyChart.Legends.Add(new Legend
-            {
-                Docking = Docking.Top,
-                Alignment = StringAlignment.Center
-            });
-            historyChartMenu = new ContextMenuStrip();
-            historyChartMenu.Items.Add(
-                "Son 1 dakika",
-                null,
-                (_, _) => chartHistoryController.SetWindow(60));
-            historyChartMenu.Items.Add(
-                "Son 5 dakika",
-                null,
-                (_, _) => chartHistoryController.SetWindow(300));
-            historyChartMenu.Items.Add(
-                "Son 15 dakika",
-                null,
-                (_, _) => chartHistoryController.SetWindow(900));
-            historyChartMenu.Items.Add(new ToolStripSeparator());
-            historyChartMenu.Items.Add(
-                CreateSeriesToggleItem("CPU sıcaklığı"));
-            historyChartMenu.Items.Add(
-                CreateSeriesToggleItem("CPU kullanımı"));
-            historyChartMenu.Items.Add(
-                CreateSeriesToggleItem("GPU sıcaklığı"));
-            historyChartMenu.Items.Add(
-                CreateSeriesToggleItem("GPU kullanımı"));
-            historyChartMenu.Items.Add(new ToolStripSeparator());
-            historyChartMenu.Items.Add(
-                "Grafiği PNG olarak dışa aktar",
-                null,
-                (_, _) => chartHistoryController.ExportPng(
-                    this,
-                    _ => statusLabel.Text = "Grafik PNG olarak dışa aktarıldı."));
-            historyChart.ContextMenuStrip = historyChartMenu;
-            Controls.Add(historyChart);
-            historyChart.BringToFront();
-        }
-
-        private ToolStripMenuItem CreateSeriesToggleItem(string seriesName)
-        {
-            var item = new ToolStripMenuItem(seriesName)
-            {
-                Checked = true,
-                CheckOnClick = true
-            };
-            item.CheckedChanged += (_, _) =>
-            {
-                if (historyChart.Series.FindByName(seriesName) is null)
-                {
-                    return;
-                }
-
-                historyChart.Series[seriesName].Enabled = item.Checked;
-            };
-            return item;
-        }
-
-        private void ConfigureHistoryChart()
-        {
-            historyChart.SuspendLayout();
-            try
-            {
-                historyChart.ChartAreas.Clear();
-                historyChart.Series.Clear();
-                historyChart.Legends.Clear();
-
-                var area = new ChartArea("History")
-                {
-                    BackColor = Color.FromArgb(42, 42, 61),
-                    BackSecondaryColor = Color.FromArgb(30, 30, 46),
-                    BackGradientStyle = GradientStyle.TopBottom
-                };
-
-                area.AxisX.LabelStyle.Format = "HH:mm:ss";
-                area.AxisX.LabelStyle.IsEndLabelVisible = true;
-                area.AxisX.MajorGrid.LineColor =
-                    Color.FromArgb(226, 232, 240);
-                area.AxisY.MajorGrid.LineColor =
-                    Color.FromArgb(226, 232, 240);
-                area.AxisY.Minimum = 0;
-                area.AxisY.Maximum = 100;
-                area.AxisY.Interval = 10;
-                area.AxisY.Title = "°C / %";
-                area.AxisX.Title = "Zaman";
-
-                DateTime now = DateTime.Now;
-                area.AxisX.Minimum =
-                    now.AddSeconds(-60).ToOADate();
-                area.AxisX.Maximum = now.ToOADate();
-
-                historyChart.ChartAreas.Add(area);
-                AddHistorySeries("CPU sıcaklığı", Color.FromArgb(57, 255, 20));
-                AddHistorySeries("CPU kullanımı", Color.FromArgb(0, 191, 255));
-                AddHistorySeries("GPU sıcaklığı", Color.FromArgb(255, 170, 0));
-                AddHistorySeries("GPU kullanımı", Color.FromArgb(180, 90, 255));
-
-                historyChart.Legends.Add(new Legend
-                {
-                    Docking = Docking.Top,
-                    Alignment = StringAlignment.Center
-                });
-            }
-            finally
-            {
-                historyChart.ResumeLayout();
-            }
-        }
-
-        private void AddHistorySeries(string name, Color color)
-        {
-            var series = new Series(name)
+            chart.Titles.Add(seriesName);
+            var series = new Series(seriesName)
             {
                 ChartArea = "History",
                 ChartType = SeriesChartType.Spline,
@@ -1132,7 +1143,18 @@ namespace Temp
                 IsXValueIndexed = false,
                 IsVisibleInLegend = true
             };
-            historyChart.Series.Add(series);
+            chart.Series.Add(series);
+        }
+
+        private static Color GetChartColor(string seriesName)
+        {
+            return seriesName switch
+            {
+                "CPU sıcaklığı" => Color.FromArgb(57, 255, 20),
+                "CPU kullanımı" => Color.FromArgb(0, 191, 255),
+                "GPU sıcaklığı" => Color.FromArgb(255, 170, 0),
+                _ => Color.FromArgb(180, 90, 255)
+            };
         }
 
         private static float? GetAverageCoreLoad(

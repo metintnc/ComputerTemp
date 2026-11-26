@@ -13,6 +13,7 @@ A lightweight, native **Swift + SwiftUI** macOS companion to [metintnc/ComputerT
   - **Pin (Always on Top)** toggle for floating widget-style monitoring.
 - **Bilingual UI (`EN` / `TR`):** Defaults to **English** and can be switched between **English** and **Türkçe** anytime from the dashboard or menu bar.
 - **Critical Temperature Alerts:** Configurable refresh interval (`0.5s – 10s`) and critical threshold (`50°C – 110°C`) with sound/notification alerts.
+- **CPU Temperature Selection:** Uses a preferred CPU thermal SMC key when available instead of averaging unrelated CPU sensors; individual readings remain available in the sensor list. CPU temperature is shown as unavailable when no preferred key exists. SMC key availability and meaning can vary by Mac model.
 
 ## Requirements
 

@@ -6,66 +6,75 @@ namespace Temp;
 public sealed class ChartHistoryController
 {
     private const int MaximumPoints = 60;
-    private readonly Chart chart;
+    private readonly IReadOnlyList<Chart> charts;
     private double windowSeconds = 60;
 
-    public ChartHistoryController(Chart chart)
+    public ChartHistoryController(IReadOnlyList<Chart> charts)
     {
-        this.chart = chart;
+        this.charts = charts;
     }
 
     public void SetWindow(double seconds)
     {
         windowSeconds = seconds;
-        if (chart.ChartAreas.Count == 0)
-        {
-            return;
-        }
 
         DateTime now = DateTime.Now;
-        ChartArea area = chart.ChartAreas["History"];
-        area.AxisX.Minimum = now.AddSeconds(-seconds).ToOADate();
-        area.AxisX.Maximum = now.ToOADate();
+        foreach (Chart chart in charts)
+        {
+            if (chart.ChartAreas.FindByName("History") is not ChartArea area)
+            {
+                continue;
+            }
+
+            area.AxisX.Minimum = now.AddSeconds(-seconds).ToOADate();
+            area.AxisX.Maximum = now.ToOADate();
+        }
     }
 
     public void Update(HardwareMetrics metrics)
     {
-        if (chart.IsDisposed ||
-            chart.ChartAreas.FindByName("History") is null ||
-            chart.Series.FindByName("CPU sıcaklığı") is null)
-        {
-            return;
-        }
-
         DateTime now = DateTime.Now;
         double xValue = now.ToOADate();
-        Series cpuTemperature = chart.Series["CPU sıcaklığı"];
-        Series cpuUsage = chart.Series["CPU kullanımı"];
-        Series gpuTemperature = chart.Series["GPU sıcaklığı"];
-        Series gpuUsage = chart.Series["GPU kullanımı"];
-
-        chart.SuspendLayout();
-        try
+        foreach (Chart chart in charts)
         {
-            AddPoint(cpuTemperature, xValue, metrics.CpuTemperature);
-            AddPoint(cpuUsage, xValue, metrics.CpuUsage);
-            AddPoint(gpuTemperature, xValue, metrics.GpuTemperature);
-            AddPoint(gpuUsage, xValue, metrics.GpuUsage);
+            if (chart.IsDisposed ||
+                chart.ChartAreas.FindByName("History") is not ChartArea area ||
+                chart.Series.Count == 0)
+            {
+                continue;
+            }
 
-            ChartArea area = chart.ChartAreas["History"];
-            area.AxisX.LabelStyle.Format = "HH:mm:ss";
-            area.AxisX.Minimum = GetOldestXValue(
-                new[] { cpuTemperature, cpuUsage, gpuTemperature, gpuUsage },
-                now.ToOADate());
-            area.AxisX.Maximum = now.ToOADate();
-        }
-        finally
-        {
-            chart.ResumeLayout();
+            Series series = chart.Series[0];
+            float? value = series.Name switch
+            {
+                "CPU sıcaklığı" => metrics.CpuTemperature,
+                "CPU kullanımı" => metrics.CpuUsage,
+                "GPU sıcaklığı" => metrics.GpuTemperature,
+                "GPU kullanımı" => metrics.GpuUsage,
+                _ => null
+            };
+
+            chart.SuspendLayout();
+            try
+            {
+                AddPoint(series, xValue, value);
+                area.AxisX.LabelStyle.Format = "HH:mm:ss";
+                area.AxisX.Minimum = GetOldestXValue(
+                    new[] { series },
+                    now.ToOADate());
+                area.AxisX.Maximum = now.ToOADate();
+            }
+            finally
+            {
+                chart.ResumeLayout();
+            }
         }
     }
 
-    public void ExportPng(IWin32Window owner, Action<string> onSuccess)
+    public void ExportPng(
+        IWin32Window owner,
+        Chart chart,
+        Action<string> onSuccess)
     {
         using var dialog = new SaveFileDialog
         {

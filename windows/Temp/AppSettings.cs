@@ -72,13 +72,48 @@ public sealed class AppSettings
             CriticalTemperatureCelsius,
             1M,
             150M);
+        decimal configuredSafetyTemperature = SafetyTemperatureCelsius;
         SafetyTemperatureCelsius = Math.Clamp(
-            SafetyTemperatureCelsius,
-            1M,
-            150M);
+            configuredSafetyTemperature,
+            85M,
+            115M);
+        if (SafetyTemperatureCelsius != configuredSafetyTemperature)
+        {
+            AppLogger.Warning(
+                "Güvenlik sıcaklık eşiği 85–115 °C aralığı dışında; güvenli aralığa ayarlandı.");
+        }
+
+        int configuredSafetyDuration = SafetyDurationSeconds;
         SafetyDurationSeconds = Math.Clamp(
-            SafetyDurationSeconds,
-            1,
+            configuredSafetyDuration,
+            5,
             3600);
+        if (SafetyDurationSeconds != configuredSafetyDuration)
+        {
+            AppLogger.Warning(
+                "Güvenlik süresi 5–3600 saniye aralığı dışında; güvenli aralığa ayarlandı.");
+        }
+
+        if (!Enum.IsDefined(SafetyAction))
+        {
+            AppLogger.Warning(
+                "Geçersiz güvenlik eylemi; güvenli olarak yalnızca uyarı eylemi kullanılacak.");
+            SafetyAction = Temp.SafetyAction.AlertOnly;
+            SafetyTestMode = true;
+        }
+
+        if (SafetyAction == Temp.SafetyAction.RunExecutable &&
+            (string.IsNullOrWhiteSpace(SafetyExecutablePath) ||
+             !Path.IsPathFullyQualified(SafetyExecutablePath) ||
+             !string.Equals(
+                 Path.GetExtension(SafetyExecutablePath),
+                 ".exe",
+                 StringComparison.OrdinalIgnoreCase)))
+        {
+            AppLogger.Warning(
+                "Geçerli, tam yolu belirtilmiş bir .exe seçilmedi; güvenlik eylemi yalnızca uyarıya düşürüldü.");
+            SafetyAction = Temp.SafetyAction.AlertOnly;
+            SafetyTestMode = true;
+        }
     }
 }

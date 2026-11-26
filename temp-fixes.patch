@@ -1,0 +1,62 @@
+diff --git a/windows/Temp/MonitoringCoordinator.cs b/windows/Temp/MonitoringCoordinator.cs
+--- a/windows/Temp/MonitoringCoordinator.cs
++++ b/windows/Temp/MonitoringCoordinator.cs
+@@ -67,6 +67,6 @@ public sealed class MonitoringCoordinator : IDisposable
+ 
+         disposed = true;
+         cancellation?.Cancel();
+-        cancellation?.Dispose();
+-        readingGate.Dispose();
++        // An active read releases this gate in its finally block. Do not dispose
++        // it while the monitoring task may still be unwinding.
+         GC.SuppressFinalize(this);
+     }
+@@ -109,12 +109,18 @@ public sealed class MonitoringCoordinator : IDisposable
+         catch (OperationCanceledException) when (token.IsCancellationRequested)
+         {
+         }
+-        catch (Exception ex) when (
+-            ex is ObjectDisposedException or InvalidOperationException)
++        catch (Exception ex)
+         {
+             if (!token.IsCancellationRequested)
+             {
+-                readFailed(ex);
++                try
++                {
++                    readFailed(ex);
++                }
++                catch
++                {
++                    // A reporting callback must not permanently stop monitoring.
++                }
+             }
+         }
+         finally
+diff --git a/macos/Sources/ComputerTempMac/Services/SMCReader.swift b/macos/Sources/ComputerTempMac/Services/SMCReader.swift
+--- a/macos/Sources/ComputerTempMac/Services/SMCReader.swift
++++ b/macos/Sources/ComputerTempMac/Services/SMCReader.swift
+@@ -93,9 +93,21 @@ public final class SMCReader: @unchecked Sendable {
+         }
+ 
+-        let cpuAvg = cpuValues.isEmpty ? nil : cpuValues.reduce(0, +) / Double(cpuValues.count)
+-        let gpuAvg = gpuValues.isEmpty ? nil : gpuValues.reduce(0, +) / Double(gpuValues.count)
++        // Different SMC keys can represent sensors with different thermal behavior.
++        // Median is less sensitive to a single unusually high or low reading.
++        let cpuAvg = median(cpuValues)
++        let gpuAvg = median(gpuValues)
+         return (cpuAvg, gpuAvg, sensors)
+     }
++
++    private func median(_ values: [Double]) -> Double? {
++        guard !values.isEmpty else { return nil }
++        let sorted = values.sorted()
++        let middle = sorted.count / 2
++        if sorted.count.isMultiple(of: 2) {
++            return (sorted[middle - 1] + sorted[middle]) / 2
++        }
++        return sorted[middle]
++    }
+ 
+     private func open() {
+

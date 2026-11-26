@@ -47,6 +47,9 @@ public final class SMCReader: @unchecked Sendable {
         "Tp09", "Tp0T", "Tp01", "Tp05", "Tp0D", "Tp0H", "Tp0L", "Tp0P", "Tp0X", "Tp0b",
         "TC0P", "TC0E", "TC0F", "TC0D", "TC0H"
     ]
+    private static let preferredCpuKeyOrder = [
+        "TC0D", "TC0P", "Tp0D"
+    ]
     private let gpuKeys = [
         "Tg05", "Tg0D", "Tg0L", "Tg0T", "Tg0f", "Tg0j",
         "TG0P", "TG0D", "TG0H"
@@ -71,10 +74,10 @@ public final class SMCReader: @unchecked Sendable {
     public func readTemperatures() -> (cpu: Double?, gpu: Double?, sensors: [SensorReading]) {
         var sensors: [SensorReading] = []
 
-        var cpuValues: [Double] = []
+        var cpuValues: [String: Double] = [:]
         for key in cpuKeys {
             if let temp = readTemperature(key: key) {
-                cpuValues.append(temp)
+                cpuValues[key] = temp
                 sensors.append(SensorReading(id: key, kind: .cpu, celsius: temp))
             }
         }
@@ -93,9 +96,14 @@ public final class SMCReader: @unchecked Sendable {
             }
         }
 
-        let cpuAvg = cpuValues.isEmpty ? nil : cpuValues.reduce(0, +) / Double(cpuValues.count)
+        let cpuTemperature = Self.preferredCpuTemperature(in: cpuValues)
         let gpuAvg = gpuValues.isEmpty ? nil : gpuValues.reduce(0, +) / Double(gpuValues.count)
-        return (cpuAvg, gpuAvg, sensors)
+        return (cpuTemperature, gpuAvg, sensors)
+    }
+
+    static func preferredCpuTemperature(in temperatures: [String: Double]) -> Double? {
+        preferredCpuKeyOrder.first { temperatures[$0] != nil }
+            .flatMap { temperatures[$0] }
     }
 
     private func open() {

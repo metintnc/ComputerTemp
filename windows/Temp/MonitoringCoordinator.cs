@@ -66,8 +66,6 @@ public sealed class MonitoringCoordinator : IDisposable
 
         disposed = true;
         cancellation?.Cancel();
-        cancellation?.Dispose();
-        readingGate.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -97,29 +95,58 @@ public sealed class MonitoringCoordinator : IDisposable
 
         try
         {
-            HardwareMetrics metrics = await Task.Run(
-                readMetrics,
-                token).ConfigureAwait(false);
+            HardwareMetrics metrics;
+            try
+            {
+                metrics = await Task.Run(
+                    readMetrics,
+                    token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (!token.IsCancellationRequested)
+                {
+                    ReportFailure(ex);
+                }
 
-            if (!token.IsCancellationRequested)
+                return;
+            }
+
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            try
             {
                 metricsReceived(metrics);
             }
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex) when (
-            ex is ObjectDisposedException or InvalidOperationException)
-        {
-            if (!token.IsCancellationRequested)
+            catch (Exception ex)
             {
-                readFailed(ex);
+                ReportFailure(ex);
             }
         }
         finally
         {
             readingGate.Release();
+        }
+    }
+
+    private void ReportFailure(Exception exception)
+    {
+        try
+        {
+            readFailed(exception);
+        }
+        catch (Exception reportingException)
+        {
+            AppLogger.Error(
+                "İzleme hatası kullanıcıya bildirilirken hata oluştu.",
+                new AggregateException(exception, reportingException));
         }
     }
 }
