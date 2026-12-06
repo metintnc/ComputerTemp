@@ -86,11 +86,11 @@ namespace Temp
             safetyMonitor = new SafetyMonitor(
                 (float)Math.Clamp(
                     appSettings.SafetyTemperatureCelsius,
-                    1M,
-                    150M),
+                    85M,
+                    115M),
                 TimeSpan.FromSeconds(Math.Clamp(
                     appSettings.SafetyDurationSeconds,
-                    1,
+                    5,
                     3600)),
                 appSettings.SafetyAction,
                 appSettings.SafetyExecutablePath,
