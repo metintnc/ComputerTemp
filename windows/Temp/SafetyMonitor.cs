@@ -51,10 +51,8 @@ public sealed class SafetyMonitor
         this.testMode = testMode;
     }
 
-    public bool Observe(float temperatureCelsius, Action<string> alert)
+    public bool Observe(float temperatureCelsius)
     {
-        ArgumentNullException.ThrowIfNull(alert);
-
         if (!float.IsFinite(temperatureCelsius))
         {
             throw new ArgumentOutOfRangeException(nameof(temperatureCelsius));
@@ -75,10 +73,6 @@ public sealed class SafetyMonitor
         }
 
         actionTriggered = true;
-        string message =
-            $"CPU sıcaklığı {temperatureCelsius:F1} °C değerinde " +
-            $"{sustainedDuration.TotalSeconds:F0} saniye kaldı.";
-        alert(message);
         ExecuteAction();
         return true;
     }

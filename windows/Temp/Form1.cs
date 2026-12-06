@@ -12,7 +12,6 @@ namespace Temp
         private readonly Logger logger;
         private readonly AppSettings appSettings;
         private readonly SafetyMonitor safetyMonitor;
-        private readonly AlertService alertService;
         private readonly MovingAverage cpuTemperatureAverage = new(5);
         private readonly MonitoringCoordinator monitoringCoordinator;
         private bool resourcesDisposed;
@@ -50,8 +49,6 @@ namespace Temp
         private TabPage homeTabPage = null!;
         private TabPage chartsTabPage = null!;
         private FlowLayoutPanel chartsPanel = null!;
-        private static readonly TimeSpan AlertCooldown = TimeSpan.FromMinutes(5);
-        private DateTime? lastTemperatureAlertUtc;
         private WidgetController widgetController = null!;
         private Point titleDragStart;
         private bool titleDragging;
@@ -80,9 +77,6 @@ namespace Temp
                 metrics => InvokeOnUi(() => ApplyMetricsToUi(metrics)),
                 error => HandleMonitoringError(error));
             logger = new Logger();
-            alertService = new AlertService(
-                trayIcon,
-                AlertCooldown);
             safetyMonitor = new SafetyMonitor(
                 (float)Math.Clamp(
                     appSettings.SafetyTemperatureCelsius,
@@ -238,13 +232,11 @@ namespace Temp
                     0,
                     temperatureProgressBar.Maximum);
                 UpdateTemperatureColors(value);
-                CheckCriticalTemperature(value);
-
                 if (appSettings.SafetyEnabled)
                 {
                     try
                     {
-                        safetyMonitor.Observe(value, ShowSafetyAlert);
+                        safetyMonitor.Observe(value);
                     }
                     catch (Exception ex)
                     {
@@ -267,7 +259,6 @@ namespace Temp
                 cpuCardPanel.SetPulse(false, false);
                 gpuCardPanel.SetPulse(false, false);
                 ResetTemperatureColors();
-                lastTemperatureAlertUtc = null;
                 statusLabel.Text =
                     "Bu bilgisayarda CPU sıcaklık sensörü bulunamadı.";
             }
@@ -297,46 +288,6 @@ namespace Temp
             }
 
             action();
-        }
-
-        private void CheckCriticalTemperature(float temperature)
-        {
-            float threshold = (float)criticalTemperatureNumericUpDown.Value;
-
-            if (temperature < threshold)
-            {
-                lastTemperatureAlertUtc = null;
-                alertService.Reset();
-                return;
-            }
-
-            DateTime now = DateTime.UtcNow;
-            if (lastTemperatureAlertUtc.HasValue &&
-                now - lastTemperatureAlertUtc.Value < AlertCooldown)
-            {
-                return;
-            }
-
-            if (alertService.Show(
-                    "CPU sıcaklık uyarısı",
-                    $"CPU sıcaklığı {temperature.ToString("F1", CultureInfo.GetCultureInfo("tr-TR"))} °C. " +
-                    $"Kritik eşik: {threshold.ToString("F1", CultureInfo.GetCultureInfo("tr-TR"))} °C.",
-                    ToolTipIcon.Warning,
-                    5000))
-            {
-                lastTemperatureAlertUtc = now;
-            }
-        }
-
-        private void ShowSafetyAlert(string message)
-        {
-            alertService.Show(
-                "Donanım güvenliği uyarısı",
-                message,
-                ToolTipIcon.Error,
-                10000,
-                force: true);
-            statusLabel.Text = message;
         }
 
         private void form1_FormClosing(object? sender, FormClosingEventArgs e)

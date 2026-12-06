@@ -15,12 +15,10 @@ public sealed class SafetyMonitorTests
             TimeSpan.FromMilliseconds(1),
             SafetyAction.ShutdownWindows,
             testMode: true);
-        string? alert = null;
 
-        Assert.False(monitor.Observe(95, value => alert = value));
+        Assert.False(monitor.Observe(95));
         Thread.Sleep(10);
-        Assert.True(monitor.Observe(95, value => alert = value));
-        Assert.NotNull(alert);
+        Assert.True(monitor.Observe(95));
     }
 
     [Fact]
@@ -30,17 +28,15 @@ public sealed class SafetyMonitorTests
             90,
             TimeSpan.FromMilliseconds(1),
             SafetyAction.AlertOnly);
-        int alerts = 0;
 
-        monitor.Observe(95, _ => alerts++);
+        monitor.Observe(95);
         Thread.Sleep(10);
-        Assert.True(monitor.Observe(95, _ => alerts++));
-        Assert.False(monitor.Observe(80, _ => alerts++));
+        Assert.True(monitor.Observe(95));
+        Assert.False(monitor.Observe(80));
         Thread.Sleep(10);
-        Assert.False(monitor.Observe(95, _ => alerts++));
+        Assert.False(monitor.Observe(95));
         Thread.Sleep(10);
-        Assert.True(monitor.Observe(95, _ => alerts++));
-        Assert.Equal(2, alerts);
+        Assert.True(monitor.Observe(95));
     }
 
     [Theory]
@@ -89,11 +85,11 @@ public sealed class SafetyMonitorTests
             "document.txt",
             testMode: false);
 
-        Assert.False(monitor.Observe(95, _ => { }));
+        Assert.False(monitor.Observe(95));
         Thread.Sleep(10);
 
         Assert.Throws<InvalidOperationException>(
-            () => monitor.Observe(95, _ => { }));
+            () => monitor.Observe(95));
     }
 
     [Fact]
@@ -105,6 +101,6 @@ public sealed class SafetyMonitorTests
             SafetyAction.AlertOnly);
 
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => monitor.Observe(float.NaN, _ => { }));
+            () => monitor.Observe(float.NaN));
     }
 }
