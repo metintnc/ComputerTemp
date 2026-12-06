@@ -3,40 +3,32 @@ namespace Temp;
 public sealed class WidgetController
 {
     private readonly Form form;
-    private readonly Panel controlsPanel;
-    private readonly Control corePanel;
-    private readonly Control historyChart;
     private readonly NotifyIcon trayIcon;
     private readonly ToolStripMenuItem showHideMenuItem;
     private readonly ToolStripMenuItem widgetModeMenuItem;
-    private readonly Action<bool> setMetricCardsVisible;
+    private readonly Action<bool> setWidgetModeLayout;
     private Rectangle normalBounds;
     private FormBorderStyle normalBorderStyle;
     private bool normalTopMost;
     private double normalOpacity;
     private FormWindowState normalWindowState;
+    private Size normalMinimumSize;
     private bool widgetMode;
     private Point dragStart;
     private bool dragging;
 
     public WidgetController(
         Form form,
-        Panel controlsPanel,
-        Control corePanel,
-        Control historyChart,
         NotifyIcon trayIcon,
         ToolStripMenuItem showHideMenuItem,
         ToolStripMenuItem widgetModeMenuItem,
-        Action<bool> setMetricCardsVisible)
+        Action<bool> setWidgetModeLayout)
     {
         this.form = form;
-        this.controlsPanel = controlsPanel;
-        this.corePanel = corePanel;
-        this.historyChart = historyChart;
         this.trayIcon = trayIcon;
         this.showHideMenuItem = showHideMenuItem;
         this.widgetModeMenuItem = widgetModeMenuItem;
-        this.setMetricCardsVisible = setMetricCardsVisible;
+        this.setWidgetModeLayout = setWidgetModeLayout;
     }
 
     public bool IsWidgetMode => widgetMode;
@@ -67,32 +59,30 @@ public sealed class WidgetController
             normalTopMost = form.TopMost;
             normalOpacity = form.Opacity;
             normalWindowState = form.WindowState;
+            normalMinimumSize = form.MinimumSize;
 
             widgetMode = true;
+            form.WindowState = FormWindowState.Normal;
+            form.MinimumSize = new Size(340, 180);
             form.FormBorderStyle = FormBorderStyle.None;
             form.TopMost = true;
-            form.Opacity = 0.88;
-            form.Size = new Size(360, 180);
+            form.Opacity = 0.90;
+            setWidgetModeLayout(true);
+            form.Size = new Size(380, 190);
 
             Rectangle workArea = Screen.FromControl(form).WorkingArea;
             form.Location = new Point(
                 workArea.Right - form.Width - 20,
                 workArea.Bottom - form.Height - 20);
 
-            controlsPanel.Visible = false;
-            corePanel.Visible = false;
-            historyChart.Visible = false;
-            setMetricCardsVisible(false);
             widgetModeMenuItem.Text = "Normal moda dön";
         }
         else
         {
             widgetMode = false;
-            controlsPanel.Visible = true;
-            corePanel.Visible = true;
-            historyChart.Visible = true;
-            setMetricCardsVisible(true);
+            setWidgetModeLayout(false);
 
+            form.MinimumSize = normalMinimumSize;
             form.FormBorderStyle = normalBorderStyle;
             form.TopMost = normalTopMost;
             form.Opacity = normalOpacity;

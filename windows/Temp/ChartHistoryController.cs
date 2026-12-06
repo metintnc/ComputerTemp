@@ -5,7 +5,7 @@ namespace Temp;
 
 public sealed class ChartHistoryController
 {
-    private const int MaximumPoints = 60;
+    private const int MaximumPoints = 180;
     private readonly IReadOnlyList<Chart> charts;
     private double windowSeconds = 60;
 
@@ -21,7 +21,8 @@ public sealed class ChartHistoryController
         DateTime now = DateTime.Now;
         foreach (Chart chart in charts)
         {
-            if (chart.ChartAreas.FindByName("History") is not ChartArea area)
+            if (chart.IsDisposed ||
+                chart.ChartAreas.FindByName("History") is not ChartArea area)
             {
                 continue;
             }
@@ -44,23 +45,25 @@ public sealed class ChartHistoryController
                 continue;
             }
 
-            Series series = chart.Series[0];
-            float? value = series.Name switch
-            {
-                "CPU sıcaklığı" => metrics.CpuTemperature,
-                "CPU kullanımı" => metrics.CpuUsage,
-                "GPU sıcaklığı" => metrics.GpuTemperature,
-                "GPU kullanımı" => metrics.GpuUsage,
-                _ => null
-            };
-
             chart.SuspendLayout();
             try
             {
-                AddPoint(series, xValue, value);
+                foreach (Series series in chart.Series)
+                {
+                    float? value = series.Name switch
+                    {
+                        "CPU sıcaklığı" => metrics.CpuTemperature,
+                        "CPU kullanımı" => metrics.CpuUsage,
+                        "GPU sıcaklığı" => metrics.GpuTemperature,
+                        "GPU kullanımı" => metrics.GpuUsage,
+                        _ => null
+                    };
+                    AddPoint(series, xValue, value);
+                }
+
                 area.AxisX.LabelStyle.Format = "HH:mm:ss";
                 area.AxisX.Minimum = GetOldestXValue(
-                    new[] { series },
+                    chart.Series,
                     now.ToOADate());
                 area.AxisX.Maximum = now.ToOADate();
             }

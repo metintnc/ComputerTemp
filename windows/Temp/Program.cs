@@ -14,32 +14,51 @@ namespace Temp
         static void Main()
         {
             AppLogger.Information("Uygulama başlatılıyor.");
+            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            {
+                if (args.ExceptionObject is Exception unhandled)
+                {
+                    AppLogger.Critical("Yakalanmayan uygulama hatası.", unhandled);
+                }
+            };
+
             try
             {
-                if (!IsRunningAsAdministrator())
+                bool isAdministrator = IsRunningAsAdministrator();
+                AppLogger.Information(
+                    $"PID={Environment.ProcessId}, Yönetici={isAdministrator}, Yol={Environment.ProcessPath}");
+
+                if (!isAdministrator)
                 {
+                    AppLogger.Information("Yönetici yetkisi yok; yeniden başlatma isteniyor.");
                     const string message =
-                        "CPU sensörlerine erişebilmek için uygulamanın yönetici yetkisiyle çalışması gerekir.\n\n" +
-                        "Uygulama yönetici olarak yeniden başlatılsın mı?";
+                        "CPU sensörlerine tam erişim için uygulamanın yönetici yetkisiyle çalışması önerilir.\n\n" +
+                        "Uygulama yönetici olarak yeniden başlatılsın mı?\n\n" +
+                        "(Hayır derseniz uygulama sınırlı modda açılır; bazı sıcaklık değerleri görünmeyebilir.)";
 
                     DialogResult result = MessageBox.Show(
                         message,
-                        "Yönetici yetkisi gerekli",
+                        "Yönetici yetkisi",
                         MessageBoxButtons.YesNo,
                         MessageBoxIcon.Warning);
+                    AppLogger.Information($"Yönetici sorusu yanıtı: {result}.");
 
-                    if (result != DialogResult.Yes ||
-                        !RestartAsAdministrator())
+                    if (result == DialogResult.Yes && RestartAsAdministrator())
                     {
+                        AppLogger.Information("Yönetici süreci başlatıldı; bu süreç kapanıyor.");
                         return;
                     }
 
-                    return;
+                    AppLogger.Information("Sınırlı modda (yönetici olmadan) devam ediliyor.");
                 }
 
                 ApplicationConfiguration.Initialize();
                 Application.ThreadException += application_ThreadException;
-                Application.Run(new Form1());
+                AppLogger.Information("Form1 oluşturuluyor.");
+                using var form = new Form1();
+                AppLogger.Information("Application.Run başlatılıyor.");
+                Application.Run(form);
+                AppLogger.Information("Application.Run tamamlandı.");
             }
             catch (FileNotFoundException ex)
             {
@@ -76,6 +95,8 @@ namespace Temp
             object? sender,
             ThreadExceptionEventArgs e)
         {
+            AppLogger.Error("UI iş parçacığı hatası.", e.Exception);
+
             if (IsDependencyException(e.Exception))
             {
                 ShowDependencyError(GetDependencyException(e.Exception));
@@ -191,29 +212,19 @@ namespace Temp
 
             try
             {
-                Process.Start(startInfo);
+                Process? elevated = Process.Start(startInfo);
+                AppLogger.Information($"Yönetici süreci başlatıldı: PID={elevated?.Id.ToString() ?? "?"}.");
                 return true;
             }
             catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
             {
-                MessageBox.Show(
-                    "Yönetici izni verilmedi. Uygulama kapatılacak.",
-                    "İşlem iptal edildi",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
+                AppLogger.Warning("Yönetici izni (UAC) reddedildi.", ex);
             }
-            catch (Win32Exception ex)
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
             {
+                AppLogger.Error("Uygulama yönetici olarak yeniden başlatılamadı.", ex);
                 MessageBox.Show(
-                    $"Uygulama yönetici olarak yeniden başlatılamadı:\n{ex.Message}",
-                    "Başlatma hatası",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
-            }
-            catch (InvalidOperationException ex)
-            {
-                MessageBox.Show(
-                    $"Uygulama başlatılamadı:\n{ex.Message}",
+                    $"Uygulama yönetici olarak yeniden başlatılamadı:\n{ex.Message}\n\nSınırlı modda devam edilecek.",
                     "Başlatma hatası",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);

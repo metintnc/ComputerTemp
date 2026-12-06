@@ -39,6 +39,8 @@ public sealed class CpuMonitor : IDisposable
         string? cpuName = null;
         string? gpuName = null;
         float? memoryUsage = null;
+        float? memoryUsedGb = null;
+        float? memoryAvailableGb = null;
         float? diskRead = null;
         float? diskWrite = null;
         var coreMetrics = new Dictionary<string, CoreMetric>(StringComparer.OrdinalIgnoreCase);
@@ -55,10 +57,40 @@ public sealed class CpuMonitor : IDisposable
                 ref cpuName,
                 ref gpuName,
                 ref memoryUsage,
+                ref memoryUsedGb,
+                ref memoryAvailableGb,
                 ref diskRead,
                 ref diskWrite,
                 coreMetrics);
         }
+
+        float? memoryTotalGb = null;
+        if (memoryUsedGb.HasValue && memoryAvailableGb.HasValue)
+        {
+            memoryTotalGb = memoryUsedGb.Value + memoryAvailableGb.Value;
+        }
+        else
+        {
+            long totalBytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+            if (totalBytes > 0)
+            {
+                memoryTotalGb = (float)(totalBytes / (1024D * 1024D * 1024D));
+                if (!memoryUsedGb.HasValue && memoryUsage.HasValue)
+                {
+                    memoryUsedGb = memoryTotalGb.Value * (memoryUsage.Value / 100F);
+                }
+            }
+        }
+
+        if (!memoryUsage.HasValue &&
+            memoryUsedGb.HasValue &&
+            memoryTotalGb is float totalGb &&
+            totalGb > 0F)
+        {
+            memoryUsage = Math.Clamp(memoryUsedGb.Value / totalGb * 100F, 0F, 100F);
+        }
+
+        ReadSystemDriveCapacity(out long? diskUsedBytes, out long? diskTotalBytes);
 
         return new HardwareMetrics(
             cpuName,
@@ -71,8 +103,13 @@ public sealed class CpuMonitor : IDisposable
             diskRead,
             diskWrite,
             coreMetrics.Values
-                .OrderBy(metric => metric.Name, StringComparer.OrdinalIgnoreCase)
-                .ToArray());
+                .OrderBy(metric => ExtractCoreNumber(metric.Name))
+                .ThenBy(metric => metric.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray(),
+            memoryUsedGb,
+            memoryTotalGb,
+            diskUsedBytes,
+            diskTotalBytes);
     }
 
     /// <summary>
@@ -124,6 +161,8 @@ public sealed class CpuMonitor : IDisposable
         ref string? cpuName,
         ref string? gpuName,
         ref float? memoryUsage,
+        ref float? memoryUsedGb,
+        ref float? memoryAvailableGb,
         ref float? diskRead,
         ref float? diskWrite,
         Dictionary<string, CoreMetric> coreMetrics)
@@ -182,7 +221,28 @@ public sealed class CpuMonitor : IDisposable
             else if (hardware.HardwareType == HardwareType.Memory &&
                      sensor.SensorType == SensorType.Load)
             {
-                memoryUsage = Max(memoryUsage, value);
+                if (string.Equals(sensor.Name.Trim(), "Memory", StringComparison.OrdinalIgnoreCase))
+                {
+                    memoryUsage = value;
+                }
+                else if (memoryUsage is null &&
+                         !sensor.Name.Contains("virtual", StringComparison.OrdinalIgnoreCase))
+                {
+                    memoryUsage = Max(memoryUsage, value);
+                }
+            }
+            else if (hardware.HardwareType == HardwareType.Memory &&
+                     sensor.SensorType == SensorType.Data)
+            {
+                string trimmed = sensor.Name.Trim();
+                if (string.Equals(trimmed, "Memory Used", StringComparison.OrdinalIgnoreCase))
+                {
+                    memoryUsedGb = value;
+                }
+                else if (string.Equals(trimmed, "Memory Available", StringComparison.OrdinalIgnoreCase))
+                {
+                    memoryAvailableGb = value;
+                }
             }
             else if (hardware.HardwareType == HardwareType.Storage &&
                      sensor.SensorType == SensorType.Throughput)
@@ -196,7 +256,6 @@ public sealed class CpuMonitor : IDisposable
                     diskWrite = Max(diskWrite, value);
                 }
             }
-
         }
 
         foreach (IHardware subHardware in hardware.SubHardware)
@@ -211,10 +270,53 @@ public sealed class CpuMonitor : IDisposable
                 ref cpuName,
                 ref gpuName,
                 ref memoryUsage,
+                ref memoryUsedGb,
+                ref memoryAvailableGb,
                 ref diskRead,
                 ref diskWrite,
                 coreMetrics);
         }
+    }
+
+    private static void ReadSystemDriveCapacity(
+        out long? usedBytes,
+        out long? totalBytes)
+    {
+        usedBytes = null;
+        totalBytes = null;
+        try
+        {
+            string? root = Path.GetPathRoot(Environment.SystemDirectory);
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                return;
+            }
+
+            var drive = new DriveInfo(root);
+            if (!drive.IsReady || drive.TotalSize <= 0)
+            {
+                return;
+            }
+
+            totalBytes = drive.TotalSize;
+            usedBytes = Math.Max(0L, drive.TotalSize - drive.AvailableFreeSpace);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Ignore drive access errors when querying system drive capacity.
+        }
+    }
+
+    private static int ExtractCoreNumber(string coreName)
+    {
+        int spaceIndex = coreName.LastIndexOf(' ');
+        if (spaceIndex >= 0 &&
+            int.TryParse(coreName[(spaceIndex + 1)..], out int number))
+        {
+            return number;
+        }
+
+        return int.MaxValue;
     }
 
     private static void FindPreferredTemperatureSensor(
@@ -317,7 +419,11 @@ public sealed record HardwareMetrics(
     float? MemoryUsage,
     float? DiskRead,
     float? DiskWrite,
-    IReadOnlyList<CoreMetric> Cores);
+    IReadOnlyList<CoreMetric> Cores,
+    float? MemoryUsedGb = null,
+    float? MemoryTotalGb = null,
+    long? DiskUsedBytes = null,
+    long? DiskTotalBytes = null);
 
 public sealed record CoreMetric(
     string Name,

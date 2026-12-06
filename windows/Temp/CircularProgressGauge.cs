@@ -1,11 +1,20 @@
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Globalization;
 
 namespace Temp;
 
 public sealed class CircularProgressGauge : Control
 {
+    private static readonly CultureInfo TurkishCulture = CultureInfo.GetCultureInfo("tr-TR");
     private float? value;
     private float maximum = 100;
+    private Color? accentColor;
+    private string subText = string.Empty;
+    private Color subTextColor = Color.FromArgb(0xBD, 0xC8, 0xD1);
+    private float criticalThreshold = 85F;
+    private bool useTemperatureColors = true;
+    private float ringThickness = 10F;
 
     public CircularProgressGauge()
     {
@@ -16,12 +25,12 @@ public sealed class CircularProgressGauge : Control
             ControlStyles.UserPaint,
             true);
 
-        BackColor = Color.FromArgb(42, 42, 61);
-        ForeColor = Color.FromArgb(241, 241, 245);
-        TrackColor = Color.FromArgb(67, 67, 88);
+        BackColor = Color.FromArgb(0x17, 0x1C, 0x20);
+        ForeColor = Color.FromArgb(0xDE, 0xE3, 0xE8);
+        TrackColor = Color.FromArgb(0x30, 0x35, 0x39);
         Caption = "Gauge";
         Unit = "%";
-        Size = new Size(150, 150);
+        Size = new Size(136, 136);
     }
 
     public float? Value
@@ -57,14 +66,75 @@ public sealed class CircularProgressGauge : Control
 
     public Color TrackColor { get; set; }
 
+    public Color? AccentColor
+    {
+        get => accentColor;
+        set
+        {
+            accentColor = value;
+            Invalidate();
+        }
+    }
+
+    public string SubText
+    {
+        get => subText;
+        set
+        {
+            subText = value ?? string.Empty;
+            Invalidate();
+        }
+    }
+
+    public Color SubTextColor
+    {
+        get => subTextColor;
+        set
+        {
+            subTextColor = value;
+            Invalidate();
+        }
+    }
+
+    public float CriticalThreshold
+    {
+        get => criticalThreshold;
+        set
+        {
+            criticalThreshold = float.IsFinite(value) ? value : 85F;
+            Invalidate();
+        }
+    }
+
+    public bool UseTemperatureColors
+    {
+        get => useTemperatureColors;
+        set
+        {
+            useTemperatureColors = value;
+            Invalidate();
+        }
+    }
+
+    public float RingThickness
+    {
+        get => ringThickness;
+        set
+        {
+            ringThickness = Math.Clamp(value, 4F, 18F);
+            Invalidate();
+        }
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         e.Graphics.Clear(BackColor);
 
-        int diameter = Math.Min(ClientSize.Width, ClientSize.Height) - 24;
-        if (diameter <= 0)
+        float diameter = Math.Min(ClientSize.Width, ClientSize.Height) - RingThickness - 12F;
+        if (diameter <= 16F)
         {
             return;
         }
@@ -72,66 +142,71 @@ public sealed class CircularProgressGauge : Control
         float left = (ClientSize.Width - diameter) / 2F;
         float top = (ClientSize.Height - diameter) / 2F;
         var bounds = new RectangleF(left, top, diameter, diameter);
-        const float thickness = 11F;
 
-        using var trackPen = new Pen(TrackColor, thickness)
+        using var trackPen = new Pen(TrackColor, RingThickness)
         {
             StartCap = LineCap.Round,
             EndCap = LineCap.Round
         };
-        e.Graphics.DrawArc(trackPen, bounds, -90, 359.9F);
+        e.Graphics.DrawArc(trackPen, bounds, -90F, 360F);
 
         if (Value is float current)
         {
-            float sweep = current / Maximum * 360F;
-            using var progressPen = new Pen(GetProgressColor(current), thickness)
+            float sweep = Math.Clamp(current / Maximum, 0F, 1F) * 360F;
+            if (sweep > 0.5F)
             {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Round
-            };
-            e.Graphics.DrawArc(progressPen, bounds, -90, sweep);
+                using var progressPen = new Pen(GetProgressColor(current), RingThickness)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round
+                };
+                e.Graphics.DrawArc(progressPen, bounds, -90F, sweep);
+            }
         }
 
         string valueText = Value is float number
-            ? $"{number:0.0}{Unit}"
-            : "--";
-        using var valueBrush = new SolidBrush(ForeColor);
-        using var captionBrush = new SolidBrush(
-            Color.FromArgb(
-                Math.Max(0, ForeColor.R - 35),
-                Math.Max(0, ForeColor.G - 35),
-                Math.Max(0, ForeColor.B - 35)));
-        using var valueFont = new Font(
-            Font.FontFamily,
-            Math.Max(12, Font.Size + 3),
-            FontStyle.Bold);
-        using var captionFont = new Font(
-            Font.FontFamily,
-            Math.Max(7, Font.Size - 1),
-            FontStyle.Regular);
+            ? $"{number.ToString("0.0", TurkishCulture)}{Unit}"
+            : $"--{Unit}";
+        string secondaryText = string.IsNullOrWhiteSpace(SubText) ? Caption : SubText;
 
+        using var valueBrush = new SolidBrush(ForeColor);
+        using var subBrush = new SolidBrush(SubTextColor);
+
+        float centerY = ClientSize.Height / 2F;
         DrawCenteredText(
             e.Graphics,
             valueText,
-            valueFont,
+            UiFonts.MonoLg,
             valueBrush,
-            new RectangleF(0, ClientSize.Height / 2F - 18, ClientSize.Width, 32));
+            new RectangleF(4F, centerY - 22F, ClientSize.Width - 8F, 28F));
         DrawCenteredText(
             e.Graphics,
-            Caption,
-            captionFont,
-            captionBrush,
-            new RectangleF(0, ClientSize.Height / 2F + 13, ClientSize.Width, 22));
+            secondaryText,
+            UiFonts.BodySm,
+            subBrush,
+            new RectangleF(4F, centerY + 6F, ClientSize.Width - 8F, 20F));
     }
 
     private Color GetProgressColor(float current)
     {
-        float ratio = current / Maximum * 100F;
-        return ratio < 60
-            ? Color.FromArgb(59, 130, 246)
-            : ratio <= 80
-                ? Color.FromArgb(249, 115, 22)
-                : Color.FromArgb(239, 68, 68);
+        if (AccentColor is Color explicitColor)
+        {
+            return explicitColor;
+        }
+
+        if (!UseTemperatureColors)
+        {
+            return Color.FromArgb(0x8E, 0xD5, 0xFF);
+        }
+
+        if (current >= CriticalThreshold)
+        {
+            return ThemePalette.SemanticCritical;
+        }
+
+        return current >= 65F
+            ? ThemePalette.SemanticWarning
+            : ThemePalette.SemanticSuccess;
     }
 
     private static void DrawCenteredText(
@@ -144,7 +219,9 @@ public sealed class CircularProgressGauge : Control
         using var format = new StringFormat
         {
             Alignment = StringAlignment.Center,
-            LineAlignment = StringAlignment.Center
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = StringFormatFlags.NoWrap
         };
         graphics.DrawString(text, font, brush, bounds, format);
     }
